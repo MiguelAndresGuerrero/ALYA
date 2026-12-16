@@ -17,6 +17,7 @@ export interface AlyaSettings {
     volume: number; // volumen de la voz, 0-100
     muted: boolean; // voz silenciada con el botón del chat (se recuerda entre sesiones)
     voiceInterrupt: boolean; // ALYA se calla si te escucha hablar mientras ella habla (pensado para audífonos)
+    voiceSystemAudio: boolean; // el botón de micrófono graba también lo que suena en el PC
     wakeEnabled: boolean; // escucha activa: se despierta al oír una de las frases
     wakePhrases: string; // frases para despertarla, separadas por coma
     wakeSensitivity: WakeSensitivity;
@@ -38,6 +39,7 @@ const DEFAULT_SETTINGS: AlyaSettings = {
     volume: 100,
     muted: false,
     voiceInterrupt: false,
+    voiceSystemAudio: false,
     wakeEnabled: false,
     wakePhrases: 'oye alya, hola alya',
     wakeSensitivity: 'normal',

@@ -42,6 +42,7 @@ export interface PendingConfirmation {
 export interface ChatImage {
   mimeType: string;
   data: string;
+  original?: string; // el archivo tal cual, en base64: solo para editar_imagen, nunca se manda a Gemini
 }
 
 /**
@@ -84,6 +85,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   imageUrl?: string;
+  imageUrls?: string[]; // varias imágenes de resultado (ej. una hoja de emotes separada)
   cards?: ChatCard[]; // tarjetas con resultados de herramientas usadas en esta respuesta
   mood?: Mood; // ánimo con el que ALYA dice esta respuesta (solo afecta la voz)
   pendingConfirmation?: PendingConfirmation;

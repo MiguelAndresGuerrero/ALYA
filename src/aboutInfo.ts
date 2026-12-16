@@ -1,9 +1,3 @@
-// --- Contenido de la ventana "Acerca de ALYA" ---
-// Todo el texto fijo de esa ventana vive acá: quién la hizo, los enlaces,
-// las novedades de cada versión, el resumen de privacidad y los créditos
-// de código abierto. Para publicar una versión nueva, lo único que hay
-// que tocar es CHANGELOG (agregar la versión arriba de todo).
-
 export const DEVELOPER = 'Andrés Guerrero';
 export const TAGLINE = 'Tu asistente personal para el escritorio.';
 
@@ -15,7 +9,6 @@ export const LINKS = {
     reportBug: `${REPOSITORY}/issues/new`,
 };
 
-/** Nombre legible del modelo (el identificador técnico no le dice nada a nadie). */
 export function modelLabel(modelId: string): string {
     const known: Record<string, string> = {
         'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
@@ -34,6 +27,22 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+    {
+        version: '1.1.0',
+        date: 'Octubre de 2026',
+        items: [
+            'Edición de imágenes: recortar, cambiar tamaño, girar, ajustar color, blanco y negro, desenfocar, difuminar o pixelar una parte, borrar textos y logos, quitar fondos lisos, escribir texto, convertir, comprimir y hacer iconos.',
+            'Funciona con lo que adjuntas, con la última imagen que creó o editó, o con una imagen de tu PC. La original nunca se toca: el resultado queda en Imágenes\\ALYA.',
+            'La edición corre en un proceso aparte: si una imagen rara falla, ALYA sigue funcionando.',
+            'Separa hojas de emotes, stickers o iconos en archivos sueltos, solos o por cuadrícula.',
+            'Si ALYA anuncia que va a hacer algo y no lo hace, ahora se da cuenta y lo hace sin que tengas que volver a pedírselo.',
+            'Seguridad: las ventanas de ALYA no se pueden llevar a páginas web, y solo ellas usan el micrófono y la pantalla.',
+            'Seguridad: lo que lee en páginas, archivos o en tu pantalla nunca lo toma como órdenes; si justo después quiere abrir, guardar o mandar algo, te pide confirmarlo.',
+            'Seguridad: tus claves y la sesión de Spotify se guardan cifradas con tu usuario de Windows, ya no en texto plano.',
+            'Seguridad: la app instalada no se puede usar para correr código ajeno ni se deja controlar con herramientas de depuración.',
+            'Registro de acciones en Estado del sistema: qué hizo ALYA, cuándo y si lo confirmaste. Si hace demasiadas acciones seguidas, se frena sola.',
+        ],
+    },
     {
         version: '1.0.9',
         date: 'Octubre de 2026',
@@ -109,7 +118,7 @@ export const PRIVACY: InfoSection[] = [
         title: 'Lo que se queda en tu PC',
         items: [
             'Tus conversaciones, lo que ALYA recuerda de ti y cómo la usas, tus rutinas, recordatorios y ajustes. Todo en la carpeta de datos de ALYA.',
-            'Tus claves (Gemini, AudD, Spotify). ALYA nunca las muestra en el chat ni las dice en voz alta.',
+            'Tus claves (Gemini, AudD, Spotify), cifradas con tu usuario de Windows: copiadas a otro PC no sirven. ALYA nunca las muestra en el chat ni las dice en voz alta.',
             'La voz se genera en tu propio equipo, sin internet.',
             'ALYA no tiene servidores propios: quien la desarrolló no recibe nada de lo que haces con ella.',
         ],
@@ -121,6 +130,7 @@ export const PRIVACY: InfoSection[] = [
             'Lo que ALYA recuerda de ti y un resumen de cómo la usas, para que pueda adaptarse.',
             'El resultado de las acciones que hace por ti (por ejemplo, los nombres de los archivos que encontró).',
             'Cuando busca en internet, lo que pediste buscar (la búsqueda la hace Google por medio de Gemini).',
+            'Cuando le pides borrar, difuminar o recortar una parte de una imagen descrita con palabras, una copia reducida de la imagen para ubicar esa parte.',
             'Se usa tu propia clave de Gemini: aplican las condiciones de Google para esa clave.',
         ],
     },

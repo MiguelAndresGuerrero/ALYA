@@ -16,27 +16,20 @@ const envPath = app.isPackaged
 
 dotenv.config({ path: envPath }); // Carga el .env ANTES de cualquier otra cosa
 
-// Con qué nombre se presenta ALYA ante Windows. Sin esto, las
-// notificaciones salen firmadas como "electron.app.Electron".
-// - Instalada: tiene que ser el mismo "appId" de package.json, que es el
-//   que el instalador le pone al acceso directo del Menú Inicio — así
-//   Windows muestra el nombre "ALYA" con su icono.
-// - En desarrollo (npm start) no hay acceso directo registrado, y Windows
-//   muestra este texto tal cual: por eso se usa directamente "ALYA".
+if (
+  app.isPackaged &&
+  (process.argv.some((arg) => /^--(inspect|remote-debugging|remote-allow-origins|js-flags)/i.test(arg)) ||
+    app.commandLine.hasSwitch('remote-debugging-port'))
+) {
+  process.exit(1);
+}
+
 const APP_USER_MODEL_ID = app.isPackaged ? 'com.andres.alya' : 'ALYA';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
 }
 
-// Lo mismo para la barra de tareas: al hacer click derecho sobre el botón
-// de ALYA, Windows muestra el nombre y el icono del PROGRAMA que abrió la
-// ventana — y con "npm start" ese programa es electron.exe, así que salía
-// "Electron" con su logo. Acá se le dice a Windows, ventana por ventana,
-// qué nombre e icono mostrar y cómo volver a abrir ALYA (lo que usa
-// "Anclar a la barra de tareas").
-// Se aplica a TODA ventana que se cree (chat, estado, configuración,
-// Spotify...), sin tener que acordarse en cada una.
 app.on('browser-window-created', (_event, window) => {
   if (process.platform !== 'win32') return;
   try {
@@ -54,14 +47,6 @@ app.on('browser-window-created', (_event, window) => {
   }
 });
 
-/**
- * Agrega o actualiza variables puntuales en el .env SIN pisar las demás
- * que ya estén ahí (a diferencia del guardado del setup inicial, que
- * sobreescribe todo el archivo porque en ese momento solo existe
- * GEMINI_API_KEY). Se usa para guardar credenciales desde el panel de
- * Configuración una vez que ALYA ya está en uso, con más variables
- * conviviendo en el mismo archivo.
- */
 function upsertEnvVars(updates: Record<string, string>): void {
   let existingLines: string[] = [];
   try {
@@ -128,8 +113,10 @@ function showFirstRunSetupIfNeeded(): Promise<void> {
       webPreferences: {
         preload: path.join(__dirname, 'setupPreload.js'),
         contextIsolation: true,
+        sandbox: true,
       },
     });
+    lockAppWindow(setupWindow);
 
     setupWindow.setMenu(null);
     setupWindow.loadFile(path.join(__dirname, 'setup.html'));
@@ -139,10 +126,9 @@ function showFirstRunSetupIfNeeded(): Promise<void> {
       resolve();
     }
 
-    ipcMain.handleOnce('setup:saveApiKey', async (_event, apiKey: string) => {
-      fs.mkdirSync(path.dirname(envPath), { recursive: true });
-      fs.writeFileSync(envPath, `GEMINI_API_KEY=${apiKey}\n`, 'utf8');
-      process.env.GEMINI_API_KEY = apiKey; // para que aplique YA en esta misma sesión
+    ipcMain.handleOnce('setup:saveApiKey', async (_event, apiKey: unknown) => {
+      const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+      if (key && !saveSecrets({ GEMINI_API_KEY: key })) upsertEnvVars({ GEMINI_API_KEY: key });
       finish();
     });
 
@@ -150,8 +136,8 @@ function showFirstRunSetupIfNeeded(): Promise<void> {
       finish();
     });
 
-    ipcMain.handleOnce('setup:openLink', async (_event, url: string) => {
-      shell.openExternal(url);
+    ipcMain.handleOnce('setup:openLink', async (_event, url: unknown) => {
+      if (typeof url === 'string' && /^https:\/\//i.test(url)) shell.openExternal(url);
     });
 
     // Si cierran la ventana con la X sin guardar ni saltar explícitamente,
@@ -203,6 +189,9 @@ import {
   shutdownWake,
   type WakeStatus,
 } from './wakeWord';
+import { guardSessions, isAppPage, lockAppWindow } from './windowSecurity';
+import { loadSecrets, saveSecrets } from './secureStore';
+import { actionsPausedFor, recentActions, type ActionEntry } from './actionLog';
 import { initializePlayerSession } from './webBrowser';
 import { startOverlayServer } from './obsOverlay';
 import { loadProjects, type Project } from './projectsStore';
@@ -347,8 +336,10 @@ function createStatusWindow(): void {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
+      sandbox: true,
     },
   });
+  lockAppWindow(statusWindow);
 
   statusWindow.loadFile(path.join(__dirname, 'status.html'));
 
@@ -394,12 +385,14 @@ function createChatWindow(): void {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
+      sandbox: true,
       // La escucha activa procesa el micrófono con la ventana oculta: sin
       // esto Chromium la frena y la frase se pierde.
       backgroundThrottling: false,
     },
   });
 
+  lockAppWindow(chatWindow);
   chatWindow.loadFile(path.join(__dirname, 'chat.html'));
 
   // Sin el menú de Electron ya no hay atajo para las herramientas de
@@ -515,8 +508,10 @@ function createSettingsWindow(): void {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
+      sandbox: true,
     },
   });
+  lockAppWindow(settingsWindow);
 
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
 
@@ -646,6 +641,10 @@ if (!gotSingleInstanceLock) {
     // ALYA trae su propio menú dentro de la ventana de chat.
     Menu.setApplicationMenu(null);
 
+    guardSessions(['persist:alya-player', 'persist:alya-spotify-web']);
+
+    loadSecrets(app.isPackaged ? envPath : null);
+
     await showFirstRunSetupIfNeeded();
 
     // Le avisa a la ventana de chat cuándo ALYA empieza y termina de
@@ -694,18 +693,15 @@ if (!gotSingleInstanceLock) {
       speak(reminder.mensaje, undefined, { force: true }); // suena aunque la voz esté silenciada
     });
 
-    // Autorizar micrófono Y captura de pantalla/audio del sistema. Sin
-    // esto, Electron bloquea getUserMedia/getDisplayMedia en silencio
-    // (sin error visible) por defecto.
-    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-      callback(permission === 'media' || permission === 'display-capture');
-    });
-
     // Captura de audio DEL SISTEMA (lo que suena en la PC, no el
     // micrófono) — para identificar canciones de forma confiable, sin
     // depender de que el micrófono capte el sonido rebotando en el aire.
     // Soporte nativo de Electron en Windows, sin paquetes externos.
     session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      if (!isAppPage(request.frame?.url ?? '')) {
+        callback({});
+        return;
+      }
       desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
         callback({ video: sources[0], audio: 'loopback' });
       });
@@ -792,6 +788,11 @@ ipcMain.handle('alya:getProjects', async (): Promise<Project[]> => {
   return loadProjects();
 });
 
+ipcMain.handle('alya:getRecentActions', async (): Promise<{ actions: ActionEntry[]; pausedMs: number }> => ({
+  actions: recentActions(15),
+  pausedMs: actionsPausedFor(),
+}));
+
 // Chat con ALYA (el cerebro, vía Gemini)
 // (Si la voz está silenciada lo decide voice.ts: speak() no hace nada mientras lo esté.)
 
@@ -803,6 +804,7 @@ const MAX_CHAT_IMAGES = 4;
 const SCREEN_SHORTCUT = 'CommandOrControl+Shift+2';
 const WAKE_SHORTCUT = 'CommandOrControl+Shift+3';
 const MAX_IMAGE_BASE64_LENGTH = 8 * 1024 * 1024; // ~6 MB de imagen real
+const MAX_ORIGINAL_BASE64_LENGTH = 34 * 1024 * 1024; // ~25 MB de imagen original
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function sanitizeChatImages(images: unknown): ChatImage[] {
@@ -818,7 +820,11 @@ function sanitizeChatImages(images: unknown): ChatImage[] {
         img.data.length <= MAX_IMAGE_BASE64_LENGTH
     )
     .slice(0, MAX_CHAT_IMAGES)
-    .map((img) => ({ mimeType: img.mimeType, data: img.data }));
+    .map((img) => {
+      const original = (img as { original?: unknown }).original;
+      const keepOriginal = typeof original === 'string' && original.length > 0 && original.length <= MAX_ORIGINAL_BASE64_LENGTH;
+      return keepOriginal ? { mimeType: img.mimeType, data: img.data, original } : { mimeType: img.mimeType, data: img.data };
+    });
 }
 
 // --- Historial: la conversación que se está teniendo ahora ---
@@ -837,7 +843,7 @@ function saveExchange(userText: string | null, imageCount: number, reply: ChatMe
   if (userText !== null && (userText.trim() || imageCount > 0)) {
     messages.push({ role: 'user', text: userText, at: now, imageCount: imageCount || undefined });
   }
-  messages.push({ role: 'assistant', text: reply.text, at: now, imageUrl: reply.imageUrl, cards: reply.cards });
+  messages.push({ role: 'assistant', text: reply.text, at: now, imageUrl: reply.imageUrl, imageUrls: reply.imageUrls, cards: reply.cards });
 
   currentConversationId = appendMessages(currentConversationId, messages);
 }
@@ -991,15 +997,17 @@ ipcMain.on('alya:wakeFlush', () => flushWakeAudio());
 // el login de Spotify de una vez para no obligar a pedírselo por chat.
 ipcMain.handle(
   'alya:saveSpotifyCredentials',
-  async (_event, clientId: string, clientSecret: string): Promise<{ ok: boolean; error?: string }> => {
-    const id = clientId.trim();
-    const secret = clientSecret.trim();
+  async (_event, clientId: unknown, clientSecret: unknown): Promise<{ ok: boolean; error?: string }> => {
+    const id = typeof clientId === 'string' ? clientId.trim() : '';
+    const secret = typeof clientSecret === 'string' ? clientSecret.trim() : '';
 
     if (!id || !secret) {
       return { ok: false, error: 'Faltan el Client ID o el Client Secret.' };
     }
 
-    upsertEnvVars({ SPOTIFY_CLIENT_ID: id, SPOTIFY_CLIENT_SECRET: secret });
+    if (!saveSecrets({ SPOTIFY_CLIENT_ID: id, SPOTIFY_CLIENT_SECRET: secret })) {
+      upsertEnvVars({ SPOTIFY_CLIENT_ID: id, SPOTIFY_CLIENT_SECRET: secret });
+    }
 
     try {
       await startSpotifyAuth();

@@ -496,6 +496,15 @@
         </div>
 
         <div class="field">
+            <label class="check-row" for="voiceSystemAudio">
+                <input type="checkbox" id="voiceSystemAudio" />
+                Escuchar también el audio del PC
+            </label>
+            <div class="field-hint">El botón de micrófono graba tu voz junto con lo que suena en el equipo
+                (llamadas, videos). Déjalo apagado para que entienda mejor tus órdenes.</div>
+        </div>
+
+        <div class="field">
             <label for="thinkingMode">Pensamiento</label>
             <select id="thinkingMode">
                 <option value="auto">Automático</option>
@@ -654,6 +663,7 @@
         const toneInput = document.getElementById('tone');
         const autoExpressionInput = document.getElementById('autoExpression');
         const voiceInterruptInput = document.getElementById('voiceInterrupt');
+        const voiceSystemAudioInput = document.getElementById('voiceSystemAudio');
         const thinkingModeInput = document.getElementById('thinkingMode');
         const adaptToUserInput = document.getElementById('adaptToUser');
         const noiseScaleInput = document.getElementById('noiseScale');
@@ -712,6 +722,7 @@
             toneInput.value = settings.tone ?? 1;
             autoExpressionInput.checked = settings.autoExpression !== false;
             voiceInterruptInput.checked = settings.voiceInterrupt === true;
+            voiceSystemAudioInput.checked = settings.voiceSystemAudio === true;
             thinkingModeInput.value = settings.thinkingMode ?? 'auto';
             adaptToUserInput.checked = settings.adaptToUser !== false;
             noiseScaleInput.value = settings.noiseScale;
@@ -741,6 +752,7 @@
                 tone: parseFloat(toneInput.value),
                 autoExpression: autoExpressionInput.checked,
                 voiceInterrupt: voiceInterruptInput.checked,
+                voiceSystemAudio: voiceSystemAudioInput.checked,
                 thinkingMode: thinkingModeInput.value,
                 adaptToUser: adaptToUserInput.checked,
                 noiseScale: parseFloat(noiseScaleInput.value),

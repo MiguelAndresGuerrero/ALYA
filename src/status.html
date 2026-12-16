@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
 <title>ALYA — Estado</title>
 <style>
   :root {
@@ -139,6 +140,40 @@
     height: 100%;
     transition: width 0.4s ease;
   }
+  .action-row {
+    display: flex;
+    gap: 8px;
+    font-size: 11px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(130, 170, 220, 0.08);
+  }
+  .action-row:last-child {
+    border-bottom: none;
+  }
+  .action-time {
+    color: var(--dim);
+    font-family: var(--mono);
+    flex: 0 0 auto;
+  }
+  .action-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .action-status {
+    flex: 0 0 auto;
+    font-weight: 600;
+  }
+  .action-status.ok { color: #5ee69b; }
+  .action-status.wait { color: #fbbf24; }
+  .action-status.bad { color: #ff6b6b; }
+  .actions-paused {
+    color: #ff6b6b;
+    font-size: 11px;
+    margin-bottom: 6px;
+  }
   .section-title {
     font-size: 10px;
     text-transform: uppercase;
@@ -193,6 +228,10 @@
     <div class="section-title">Proyectos</div>
     <div id="projects-block"><div class="row"><span class="label">Sin proyectos en seguimiento todavía</span></div></div>
   </div>
+  <div class="card hud-corners">
+    <div class="section-title">Acciones recientes</div>
+    <div id="actions-block"><div class="row"><span class="label">Todavía no hay acciones</span></div></div>
+  </div>
   </div>
 
   <script>
@@ -224,6 +263,7 @@
     window.alya.onStatusUpdate((s) => {
       renderQuick(s);
       loadProjects();
+      loadActions();
     });
 
     // Procesos: CARO en Windows (puede tardar varios segundos), así que
@@ -308,6 +348,59 @@
       }
       projectsBlock.replaceChildren(fragment);
     }
+
+    const ACTION_STATUS_CLASS = {
+      hecha: 'ok',
+      confirmada: 'ok',
+      'esperando confirmación': 'wait',
+      cancelada: 'wait',
+      'falló': 'bad',
+      bloqueada: 'bad',
+    };
+
+    async function loadActions() {
+      const block = document.getElementById('actions-block');
+      const { actions, pausedMs } = await window.alya.getRecentActions();
+      const fragment = document.createDocumentFragment();
+
+      if (pausedMs > 0) {
+        const paused = document.createElement('div');
+        paused.className = 'actions-paused';
+        paused.textContent = `Acciones frenadas por seguridad ${Math.ceil(pausedMs / 1000)} s más.`;
+        fragment.appendChild(paused);
+      }
+
+      if (actions.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'row';
+        empty.textContent = 'Todavía no hay acciones';
+        fragment.appendChild(empty);
+      }
+
+      for (const action of actions) {
+        const row = document.createElement('div');
+        row.className = 'action-row';
+        row.title = action.reason ? `${action.detail} (${action.reason})` : action.detail;
+
+        const time = document.createElement('span');
+        time.className = 'action-time';
+        time.textContent = new Date(action.at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+
+        const text = document.createElement('span');
+        text.className = 'action-text';
+        text.textContent = action.detail;
+
+        const status = document.createElement('span');
+        status.className = `action-status ${ACTION_STATUS_CLASS[action.status] || ''}`;
+        status.textContent = action.status;
+
+        row.append(time, text, status);
+        fragment.appendChild(row);
+      }
+      block.replaceChildren(fragment);
+    }
+
+    loadActions();
   </script>
 </body>
 </html>

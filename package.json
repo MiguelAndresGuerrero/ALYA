@@ -1,6 +1,6 @@
 {
   "name": "alya",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ALYA - Asistente IA personal",
   "main": "out/main.js",
   "author": "Andres",
@@ -8,8 +8,8 @@
   "scripts": {
     "build": "tsc && node scripts/copy-assets.js",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --win nsis",
-    "publish": "npm run build && electron-builder --win nsis --publish always"
+    "dist": "npm run build && node scripts/obfuscate.js && electron-builder --win nsis",
+    "publish": "npm run build && node scripts/obfuscate.js && electron-builder --win nsis --publish always"
   },
   "dependencies": {
     "@google/genai": "^2.16.0",
@@ -17,23 +17,28 @@
     "dotenv": "^17.4.2",
     "electron-updater": "^6.8.9",
     "koffi": "3.3.3",
+    "sharp": "0.35.5",
     "systeminformation": "^5.23.5",
     "ws": "^8.21.3"
   },
   "optionalDependencies": {
+    "@img/sharp-win32-x64": "0.35.5",
     "@koromix/koffi-win32-x64": "3.3.3"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
     "@types/auto-launch": "^5.0.5",
     "@types/node": "^20.19.43",
     "@types/ws": "^8.18.1",
     "electron": "^31.3.1",
     "electron-builder": "^24.13.3",
+    "javascript-obfuscator": "5.8.1",
     "typescript": "^5.9.3"
   },
   "build": {
     "appId": "com.andres.alya",
     "productName": "ALYA",
+    "afterPack": "scripts/afterPack.js",
     "publish": {
       "provider": "github",
       "owner": "MiguelAndresGuerrero",
@@ -50,11 +55,17 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "${productName} Setup.${ext}"
+      "artifactName": "${productName}-Setup.${ext}"
     },
     "files": [
       "out/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/sharp/**/*",
+      "**/node_modules/@img/**/*",
+      "**/node_modules/koffi/**/*",
+      "**/node_modules/@koromix/**/*"
     ],
     "extraResources": [
       {

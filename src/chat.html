@@ -4058,16 +4058,18 @@
             });
         }
 
-        /**
-         * Combina el micrófono con el audio del sistema (lo que suena por tus
-         * parlantes/audífonos — incluye llamadas de Discord, videos, etc.) en
-         * una sola grabación mezclada. Si el audio del sistema no se puede
-         * capturar por alguna razón, sigue funcionando solo con el micrófono
-         * (no rompe el control por voz por esto).
-         */
-        async function getMixedRecordingStream() {
-            const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Por defecto solo graba el micrófono. El audio del PC se mezcla
+        // únicamente si se activa en Configuración.
+        async function getRecordingStream() {
+            const micStream = await navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            });
             const tracksToStopOnEnd = [...micStream.getTracks()];
+
+            const settings = await window.alya.getSettings().catch(() => null);
+            if (!settings || settings.voiceSystemAudio !== true) {
+                return { stream: micStream, tracksToStopOnEnd };
+            }
 
             let systemStream = null;
             try {
@@ -4093,9 +4095,6 @@
                 return { stream: micStream, tracksToStopOnEnd };
             }
 
-            // Mezclamos ambas fuentes en una sola pista de audio usando el
-            // Web Audio API — así el .wav final tiene tu voz Y lo que suena
-            // por el sistema, todo junto.
             const audioContext = new AudioContext();
             const destination = audioContext.createMediaStreamDestination();
 
@@ -4170,14 +4169,13 @@
         }
 
         async function startRecording() {
-            // Le vas a hablar: si ALYA estaba hablando, se calla (además, la
-            // grabación incluye el audio del PC y su voz se colaría en tu mensaje).
+            // Le vas a hablar: si ALYA estaba hablando, se calla.
             activity.speaking = false;
             stopVoiceWatch();
             window.alya.stopSpeaking().catch(() => { });
 
             try {
-                const { stream, tracksToStopOnEnd } = await getMixedRecordingStream();
+                const { stream, tracksToStopOnEnd } = await getRecordingStream();
                 audioChunks = [];
                 mediaRecorder = new MediaRecorder(stream);
 
@@ -4444,6 +4442,8 @@
         const WAKE_PREROLL = 5;
         const WAKE_HANGOVER = 8;
         const WAKE_HISTORY = 100;
+        const WAKE_NOISE_CHUNKS = 50;
+        const WAKE_MAX_FLOOR = 0.05;
         const WAKE_PHRASE_ONLY_CHUNKS = 10;
         const WAKE_NO_SPEECH_MS = 5000;
         const WAKE_MAX_MS = 15000;
@@ -4488,6 +4488,7 @@
             node: null,
             opening: false,
             floor: 0.004,
+            levels: [],
             inSpeech: false,
             quietChunks: 0,
             chunkCount: 0,
@@ -4532,6 +4533,15 @@
             );
         }
 
+        // El ruido de fondo es el nivel bajo de los últimos 5 segundos. Así se
+        // adapta aunque haya un ventilador o música sonando todo el tiempo.
+        function wakeTrackNoise(rms) {
+            wake.levels.push(rms);
+            if (wake.levels.length > WAKE_NOISE_CHUNKS) wake.levels.shift();
+            const sorted = [...wake.levels].sort((a, b) => a - b);
+            wake.floor = Math.min(WAKE_MAX_FLOOR, sorted[Math.floor(sorted.length * 0.2)]);
+        }
+
         function wakeResetSpeech() {
             if (wake.inSpeech) window.alya.wakeFlush();
             wake.inSpeech = false;
@@ -4562,7 +4572,7 @@
             wake.history.push(pcm);
             if (wake.history.length > WAKE_HISTORY) wake.history.shift();
             wake.chunkCount++;
-            if (!speech) wake.floor = wake.floor * 0.95 + rms * 0.05;
+            wakeTrackNoise(rms);
 
             if (wake.capture) {
                 captureChunk(pcm, speech);

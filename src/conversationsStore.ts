@@ -17,6 +17,7 @@ export interface StoredMessage {
     text: string;
     at: number; // cuándo se mandó (ms)
     imageUrl?: string; // imagen generada por ALYA
+    imageUrls?: string[]; // varias imágenes de resultado
     imageCount?: number; // cuántas imágenes adjuntó el usuario (las imágenes en sí no se guardan)
     cards?: ChatCard[];
 }

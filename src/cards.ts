@@ -138,6 +138,20 @@ export function buildCard(tool: string, args: Record<string, unknown>, result: u
             return { type: 'web', query: String(args.consulta ?? ''), sources: links };
         }
 
+        case 'editar_imagen': {
+            const saved = (Array.isArray(data.archivos) ? data.archivos : [])
+                .map((item) => asRecord(item))
+                .filter((item): item is Record<string, unknown> => item !== null && typeof item.ruta === 'string')
+                .map((item) => ({ name: String(item.nombre ?? item.ruta), path: String(item.ruta) }));
+            if (data.ok !== true || saved.length === 0) return null;
+            return {
+                type: 'files',
+                query: saved.length > 1 ? 'imágenes separadas' : 'imagen editada',
+                total: saved.length,
+                files: saved.slice(0, MAX_FILES_IN_CARD),
+            };
+        }
+
         case 'analizar_espacio': {
             if (data.ok !== true) return null;
             const listed = Array.isArray(data.contenido) ? data.contenido : Array.isArray(data.lugares_que_se_pueden_limpiar) ? data.lugares_que_se_pueden_limpiar : [];

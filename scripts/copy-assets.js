@@ -1,5 +1,3 @@
-// tsc solo compila archivos .ts — este script copia a mano lo que no es
-// código TypeScript (por ahora, solo status.html) a la carpeta compilada.
 const fs = require('fs');
 const path = require('path');
 

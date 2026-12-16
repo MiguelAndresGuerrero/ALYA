@@ -6,6 +6,7 @@ import type { SongMatch } from './songid';
 import type { Guide } from './guides';
 import type { Conversation, ConversationSummary } from './conversationsStore';
 import type { WakeStatus } from './wakeWord';
+import type { ActionEntry } from './actionLog';
 
 contextBridge.exposeInMainWorld('alya', {
   getStatus: (): Promise<SystemStatus> => ipcRenderer.invoke('alya:getStatus'),
@@ -18,6 +19,7 @@ contextBridge.exposeInMainWorld('alya', {
   getTopProcesses: (): Promise<ProcessInfo[] | null> => ipcRenderer.invoke('alya:getTopProcesses'),
   getNetworkLatency: (): Promise<number | null> => ipcRenderer.invoke('alya:getNetworkLatency'),
   getProjects: (): Promise<Project[]> => ipcRenderer.invoke('alya:getProjects'),
+  getRecentActions: (): Promise<{ actions: ActionEntry[]; pausedMs: number }> => ipcRenderer.invoke('alya:getRecentActions'),
 
   // Chat con el cerebro de ALYA
   // "images" es opcional: imágenes adjuntas (ya reducidas y en base64).

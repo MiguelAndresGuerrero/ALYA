@@ -1,14 +1,10 @@
 import * as http from 'http';
 import { randomBytes } from 'crypto';
 import { SPOTIFY_REDIRECT_URI } from './guides';
-import * as fs from 'fs';
+import { loadProtectedJson, saveProtectedJson } from './secureStore';
 import * as path from 'path';
 import { app, shell } from 'electron';
 
-// OJO: se leen como funciones, no como constantes fijas al importar el
-// módulo — así, si guardas las credenciales desde el panel de
-// Configuración mientras ALYA ya está corriendo, se usan de inmediato
-// sin tener que reiniciar la app.
 function getClientId(): string {
     return process.env.SPOTIFY_CLIENT_ID ?? '';
 }
@@ -46,16 +42,11 @@ interface SpotifySearchResponse {
 }
 
 function loadTokens(): SpotifyTokens | null {
-    try {
-        return JSON.parse(fs.readFileSync(TOKENS_FILE, 'utf8'));
-    } catch {
-        return null;
-    }
+    return loadProtectedJson<SpotifyTokens>(TOKENS_FILE);
 }
 
 function saveTokens(tokens: SpotifyTokens): void {
-    fs.mkdirSync(path.dirname(TOKENS_FILE), { recursive: true });
-    fs.writeFileSync(TOKENS_FILE, JSON.stringify(tokens, null, 2), 'utf8');
+    saveProtectedJson(TOKENS_FILE, tokens);
 }
 
 function checkCredentials(): void {

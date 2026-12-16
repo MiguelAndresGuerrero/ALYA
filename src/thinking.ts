@@ -23,6 +23,8 @@ const REASONING_PATTERN =
 const SIMPLE_PATTERN =
     /^(abre|abrir|cierra|cerrar|pon|ponme|reproduce|pausa|para|sigue|contin[uú]a|siguiente|anterior|sube|baja|silencia|mutea|busca|hola|buenas|buenos|gracias|ok|okay|vale|listo|dale|s[ií]|no|adi[oó]s|chao)\b/;
 
+const COMPOUND_PATTERN = /(\s(y|e|luego|despu[eé]s|tambi[eé]n)\s|,\s*\S)/;
+
 /**
  * Decide la profundidad de razonamiento para un mensaje. Devuelve
  * undefined cuando no hay que pedir nada especial (el modelo usa su
@@ -43,6 +45,7 @@ export function pickThinkingDepth(
 
     if (DEEP_PATTERN.test(text) || text.length > 600) return 'HIGH';
     if (REASONING_PATTERN.test(text) || text.length > 220 || hasImages) return 'MEDIUM';
-    if (SIMPLE_PATTERN.test(text) && text.length < 80) return 'MINIMAL';
+    // Una orden de varios pasos ("abre Spotify y pon música") necesita pensar un poco más.
+    if (SIMPLE_PATTERN.test(text) && text.length < 80 && !COMPOUND_PATTERN.test(text)) return 'MINIMAL';
     return 'LOW';
 }

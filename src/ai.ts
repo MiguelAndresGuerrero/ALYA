@@ -36,6 +36,7 @@ import { saveToSpotifyLikedSongs } from './spotifyWeb';
 import { loadProfile, describeProfile, recordUserMessage, recordToolUse, addStyleNote, removeStyleNote } from './userProfile';
 import { buildCard } from './cards';
 import type { ChatMessage, ChatImage, ChatCard, PendingConfirmation } from './types';
+import { users } from 'systeminformation';
 
 const MODEL = 'gemini-3.5-flash-lite'; // rápido, barato, ideal para un asistente personal
 
@@ -1954,10 +1955,16 @@ export async function transcribeAudio(audioBase64: string, mimeType: string): Pr
                         { inlineData: { mimeType, data: audioBase64 } },
                         {
                             text:
-                                'Transcribe exactamente lo que se dice en este audio, en español. ' +
-                                'Responde ÚNICAMENTE con la transcripción literal, sin comillas, sin ' +
-                                'explicaciones, sin agregar nada. Si no se entiende nada o está en silencio, ' +
-                                'responde con exactamente: [silencio]',
+                                'Este audio es una persona dándole una orden o haciéndole una pregunta a ' +
+                                'ALYA, una asistente de PC. Habla español de Colombia, informal, y mezcla ' +
+                                'nombres en inglés de apps, juegos, canciones y artistas (por ejemplo ' +
+                                'Spotify, Discord, YouTube, Steam, OBS, Chrome, Minecraft, Twitch). ' +
+                                'Escribe esos nombres con su ortografía original, no como suenan. ' +
+                                'Transcribe solo la voz principal, la más cercana al micrófono, e ignora ' +
+                                'música, videos y otras voces de fondo. No completes ni inventes palabras. ' +
+                                'Responde ÚNICAMENTE con la transcripción, sin comillas ni explicaciones. ' +
+                                'Si no hay nadie hablando claramente, responde con exactamente: [silencio] o preguntale si lo puede volver a decir.' +
+                                'Si hay ruido de fondo, intenta ignorarlo y transcribir lo que se entiende.',
                         },
                     ],
                 },
@@ -1980,7 +1987,7 @@ async function describeScreen(question?: string): Promise<string> {
 
     const screenLabel =
         screens.length > 1
-            ? `Estas son las ${screens.length} pantallas conectadas de Andrés (Pantalla 1, Pantalla 2, etc., en ese orden). `
+            ? `Estas son las ${screens.length} pantallas conectadas de ${loadSettings().userName} (Pantalla 1, Pantalla 2, etc., en ese orden). `
             : '';
 
     const instruction = question
@@ -2737,10 +2744,10 @@ async function answerMessage(
     const onText = handlers.onText;
     const onDelta = onText
         ? (turnTextSoFar: string): void => {
-              const preview = previewStreamedText(turnTextSoFar);
-              const combined = [...closedTexts, preview.text].filter(Boolean).join('\n\n');
-              if (combined) onText(combined, preview.mood ?? replyMood);
-          }
+                const preview = previewStreamedText(turnTextSoFar);
+                const combined = [...closedTexts, preview.text].filter(Boolean).join('\n\n');
+                if (combined) onText(combined, preview.mood ?? replyMood);
+            }
         : undefined;
 
     // Pide una vuelta al modelo. Si en vez de usar una herramienta la
