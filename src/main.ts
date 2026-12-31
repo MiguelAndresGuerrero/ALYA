@@ -1087,8 +1087,8 @@ ipcMain.handle(
       const reply = await sendMessage(transcript, chatImages, live.handlers, { handsFree });
       saveExchange(transcript, chatImages.length, reply);
       live.finish(reply);
-      // Pedido por voz con la ventana oculta: la confirmación tiene que verse.
-      if (handsFree && reply.pendingConfirmation && chatWindow && !chatWindow.isDestroyed()) {
+      // Pedido por voz con la ventana oculta: la confirmación o pregunta tiene que verse.
+      if (handsFree && (reply.pendingConfirmation || reply.pendingQuestion) && chatWindow && !chatWindow.isDestroyed()) {
         chatWindow.show();
         chatWindow.focus();
       }

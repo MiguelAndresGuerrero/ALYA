@@ -263,11 +263,73 @@ export interface SpotifyTrack {
     artist: string;
 }
 
+const NOISE_TAGS = new Set(['slowed', 'sped', 'instrumental', 'karaoke', 'cover', '8d', 'reverb', 'nightcore']);
+const QUERY_CONNECTORS = new Set(['de', 'del', 'by', 'feat', 'ft']);
+
+function normalizeText(value: string): string {
+    return value
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+function tokenize(value: string): string[] {
+    return normalizeText(value).split(' ').filter((t) => t.length > 0);
+}
+
+function tokenizeQuery(query: string): string[] {
+    const raw = [...new Set(tokenize(query))];
+    const filtered = raw.filter((t) => !QUERY_CONNECTORS.has(t));
+    return filtered.length > 0 ? filtered : raw;
+}
+
+function pickBestApiTrack(
+    query: string,
+    items: NonNullable<NonNullable<SpotifySearchResponse['tracks']>['items']>
+): SpotifyTrack | null {
+    const qTokens = tokenizeQuery(query);
+    const qSet = new Set(qTokens);
+    const qNorm = normalizeText(query);
+
+    const scored = items.map((item, index) => {
+        const artist = item.artists?.map((a) => a.name).filter(Boolean).join(', ') || 'Desconocido';
+        const titleNorm = normalizeText(item.name);
+        const titleTokens = new Set(tokenize(item.name));
+        const allTokens = new Set([...titleTokens, ...tokenize(artist)]);
+        const titleMatches = qTokens.filter((t) => titleTokens.has(t)).length;
+        const fullMatches = qTokens.filter((t) => allTokens.has(t)).length;
+        const coverage = qTokens.length ? fullMatches / qTokens.length : 0;
+
+        let noisePenalty = 0;
+        for (const tag of NOISE_TAGS) {
+            if (!qSet.has(tag) && titleTokens.has(tag)) noisePenalty += 0.25;
+        }
+        const exactTitleBonus = qNorm && titleNorm === qNorm ? 0.5 : 0;
+        const phraseBonus = !exactTitleBonus && qNorm && titleNorm.includes(qNorm) ? 0.25 : 0;
+        const valid = qTokens.length === 0 ? true : titleMatches >= 1 && coverage >= 0.6;
+        const score = coverage + exactTitleBonus + phraseBonus - noisePenalty - index * 0.01;
+
+        return { uri: item.uri, name: item.name, artist, coverage, score, valid };
+    });
+
+    const matches = scored.filter((item) => item.valid).sort((a, b) => b.score - a.score);
+    if (matches.length === 0) {
+        const preview = scored.slice(0, 3).map((s) => `"${s.name}" (${s.artist})`).join('; ');
+        console.log(`[Spotify] Ninguno de los ${items.length} resultados coincide con "${query}". Top API: ${preview}`);
+        return null;
+    }
+
+    const best = matches[0];
+    return { uri: best.uri, name: best.name, artist: best.artist };
+}
+
 export async function searchTrack(query: string): Promise<SpotifyTrack | null> {
     const token = await getValidAccessToken();
 
     const response = await fetch(
-        `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=1`,
+        `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=10`,
         { headers: { Authorization: `Bearer ${token}` } }
     );
 
@@ -276,14 +338,10 @@ export async function searchTrack(query: string): Promise<SpotifyTrack | null> {
     }
 
     const data = (await response.json()) as SpotifySearchResponse;
-    const track = data.tracks?.items?.[0];
-    if (!track) return null;
+    const items = data.tracks?.items ?? [];
+    if (items.length === 0) return null;
 
-    return {
-        uri: track.uri,
-        name: track.name,
-        artist: track.artists?.[0]?.name ?? 'Desconocido',
-    };
+    return pickBestApiTrack(query, items);
 }
 
 /**
@@ -367,6 +425,34 @@ export async function searchAndPlaySpotify(query: string): Promise<SpotifyTrack>
     await playTrackWithAutoOpen(track.uri);
 
     console.log(`[Spotify] Comando de reproducir enviado sin error para: ${track.uri}`);
+
+    return track;
+}
+
+/** Agrega una canción a la fila de reproducción del dispositivo activo de Spotify. */
+export async function searchAndQueueSpotify(query: string): Promise<SpotifyTrack> {
+    const track = await searchTrack(query);
+    if (!track) {
+        throw new Error(`No encontré "${query}" en Spotify.`);
+    }
+
+    const token = await getValidAccessToken();
+    const response = await fetch(
+        `https://api.spotify.com/v1/me/player/queue?uri=${encodeURIComponent(track.uri)}`,
+        {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+        }
+    );
+
+    console.log(`[Spotify] POST /me/player/queue para ${track.uri} -> código ${response.status}`);
+
+    if (response.status === 404) {
+        throw new Error('No hay ningún dispositivo de Spotify activo para agregar a la fila.');
+    }
+    if (!response.ok && response.status !== 204) {
+        throw new Error(`Spotify no pudo agregar la canción a la fila (${response.status}).`);
+    }
 
     return track;
 }

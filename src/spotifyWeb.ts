@@ -1,27 +1,16 @@
-import { BrowserWindow, session } from 'electron';
+import { execFile } from 'child_process';
+import { BrowserWindow, session, shell } from 'electron';
 import { getResourcePath } from './resourcePaths';
 
-// --- Spotify sin la API ---
-// Guardar una canción en "Canciones que te gustan" usando el reproductor
-// web de Spotify (open.spotify.com) dentro de una ventana propia de ALYA,
-// igual que lo harías a mano: buscar la canción y pulsar el botón de
-// añadir. No hace falta crear una app en Spotify for Developers ni
-// Client ID / Secret: solo iniciar sesión UNA vez en esa ventana (la
-// sesión queda guardada en este PC).
-//
-// Dos cuidados importantes:
-// - La búsqueda de Spotify SIEMPRE devuelve algo, aunque no tenga nada
-//   que ver. Por eso nunca se guarda "el primer resultado": se compara
-//   título y artista con lo pedido, y si ninguno coincide no se guarda
-//   nada y se devuelven los más parecidos.
-// - Depende de cómo está armada la página de Spotify, así que puede
-//   dejar de funcionar si Spotify la cambia. Cada paso queda anotado en
-//   la consola ("[ALYA][Spotify] ...") para poder ver qué pasó de verdad.
+// Spotify sin API oficial (sin Client ID / Secret): usa el reproductor web en
+// una ventana persistente de ALYA para guardar favoritos y buscar el ID exacto
+// de una canción antes de abrirla en Spotify Desktop o en el navegador real.
 
-const PARTITION = 'persist:alya-spotify-web'; // cookies propias, separadas del resto de ALYA
+const PARTITION = 'persist:alya-spotify-web';
 const LOAD_TIMEOUT_MS = 25000;
-const WAIT_HIDDEN_MS = 9000; // cuánto esperar los resultados con la ventana oculta
-const WAIT_VISIBLE_MS = 15000; // y cuánto más con la ventana a la vista
+const WAIT_HIDDEN_MS = 9000;
+const WAIT_VISIBLE_MS = 15000;
+const PLAY_WAIT_MS = 7000;
 
 export type SpotifySaveStatus =
     | 'saved'
@@ -32,6 +21,12 @@ export type SpotifySaveStatus =
     | 'unconfirmed'
     | 'error';
 
+export type SpotifyPlayStatus =
+    | 'playing_desktop'
+    | 'opened_web'
+    | 'opened_search'
+    | 'error';
+
 export interface SpotifyCandidate {
     title: string;
     artist: string;
@@ -39,16 +34,36 @@ export interface SpotifyCandidate {
 
 export interface SpotifySaveResult {
     status: SpotifySaveStatus;
-    /** La canción de Spotify que coincidió con lo pedido (si hubo). */
     title?: string;
     artist?: string;
-    /** Con 'no_match': lo más parecido que devolvió la búsqueda (NO se guardó nada). */
     candidates?: SpotifyCandidate[];
+    message: string;
+}
+
+export interface SpotifyPlayResult {
+    status: SpotifyPlayStatus;
+    title?: string;
+    artist?: string;
     message: string;
 }
 
 let spotifyWindow: BrowserWindow | null = null;
 let busy = false;
+let spotifyDesktopCached: boolean | null = null;
+
+function hasSpotifyDesktop(): Promise<boolean> {
+    if (spotifyDesktopCached !== null) return Promise.resolve(spotifyDesktopCached);
+    if (process.platform !== 'win32') {
+        spotifyDesktopCached = false;
+        return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+        execFile('reg', ['query', 'HKCR\\spotify'], { windowsHide: true, timeout: 3000 }, (err) => {
+            spotifyDesktopCached = !err;
+            resolve(spotifyDesktopCached);
+        });
+    });
+}
 
 // --- Presentarse ante Spotify como un Chrome de escritorio actual ---
 // El navegador que trae Electron se identifica como
@@ -451,5 +466,216 @@ async function searchAndSave(cleanTitle: string, cleanArtist: string): Promise<S
     } catch (err) {
         log(`Error: ${(err as Error).message}`);
         return { status: 'error', message: `No pude usar Spotify: ${(err as Error).message}` };
+    }
+}
+
+interface FoundTrack {
+    id: string;
+    title: string;
+    artist: string;
+    coverage: number;
+    score: number;
+}
+
+interface SearchProbe {
+    url: string;
+    rowCount: number;
+    best: FoundTrack | null;
+    candidates: Array<{ title: string; artist: string; coverage: number }>;
+}
+
+const STRONG_MATCH_COVERAGE = 0.8;
+const ACCEPTABLE_MATCH_COVERAGE = 0.6;
+const PARTIAL_GRACE_MS = 1000;
+
+function buildFindTrackScript(query: string): string {
+    return `
+(() => {
+    const query = ${JSON.stringify(query)};
+    const rows = [...document.querySelectorAll('[data-testid="tracklist-row"]')].slice(0, 20);
+    if (!rows.length) return { url: location.href, rowCount: 0, best: null, candidates: [] };
+
+    // Mantiene palabras entre paréntesis/corchetes porque ahí suelen ir "Remix", "Live", etc.
+    // Conserva títulos de 1 carácter (ej. "X", "U") y quita conectores solo en la búsqueda.
+    const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim();
+    const tokens = (s) => norm(s).split(' ').filter((t) => t.length > 0);
+    const CONNECTORS = new Set(['de', 'del', 'by', 'feat', 'ft']);
+    const rawQTokens = [...new Set(tokens(query))];
+    const filteredQ = rawQTokens.filter((t) => !CONNECTORS.has(t));
+    const qTokens = filteredQ.length ? filteredQ : rawQTokens;
+    const qSet = new Set(qTokens);
+    const qNorm = norm(query);
+
+    const NOISE_TAGS = ['slowed', 'sped', 'instrumental', 'karaoke', 'cover', '8d', 'reverb', 'nightcore'];
+
+    const parsed = rows.map((row, index) => {
+        const link = row.querySelector('a[href*="/track/"]');
+        const href = link ? link.getAttribute('href') || '' : '';
+        const match = /\\/track\\/([A-Za-z0-9]+)/.exec(href);
+        if (!match) return null;
+        const title = (link.textContent || '').trim();
+        const artist = [...row.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent.trim()).join(', ');
+        if (!title) return null;
+
+        const titleTokens = new Set(tokens(title));
+        const allTokens = new Set([...titleTokens, ...tokens(artist)]);
+        const titleMatches = qTokens.filter((t) => titleTokens.has(t)).length;
+        const fullMatches = qTokens.filter((t) => allTokens.has(t)).length;
+        const coverage = qTokens.length ? fullMatches / qTokens.length : 0;
+
+        // Evita escoger "slowed/karaoke/cover" si el usuario no lo pidió.
+        const noisePenalty = NOISE_TAGS.reduce((acc, tag) => {
+            if (!qSet.has(tag) && titleTokens.has(tag)) return acc + 0.25;
+            return acc;
+        }, 0);
+
+        const titleNorm = norm(title);
+        const exactTitleBonus = qNorm && titleNorm === qNorm ? 0.5 : 0;
+        const phraseBonus = !exactTitleBonus && qNorm && titleNorm.includes(qNorm) ? 0.25 : 0;
+        const orderPenalty = index * 0.01;
+        const valid = qTokens.length === 0 ? true : titleMatches >= 1 && coverage >= ${ACCEPTABLE_MATCH_COVERAGE};
+        const score = coverage + exactTitleBonus + phraseBonus - noisePenalty - orderPenalty;
+
+        return {
+            id: match[1],
+            title,
+            artist,
+            coverage,
+            score,
+            valid,
+        };
+    }).filter(Boolean);
+
+    const candidates = parsed
+        .slice(0, 3)
+        .map((r) => ({ title: r.title, artist: r.artist, coverage: Number(r.coverage.toFixed(2)) }));
+
+    const valid = parsed.filter((r) => r.valid).sort((a, b) => b.score - a.score);
+    const best = valid.length
+        ? { id: valid[0].id, title: valid[0].title, artist: valid[0].artist, coverage: valid[0].coverage, score: valid[0].score }
+        : null;
+
+    return { url: location.href, rowCount: rows.length, best, candidates };
+})()
+`;
+}
+
+async function waitForBestTrack(win: BrowserWindow, query: string, timeoutMs: number): Promise<FoundTrack | null> {
+    const deadline = Date.now() + timeoutMs;
+    const normCheck = (s: string): string =>
+        s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const expectedToken = normCheck(query).split(' ').find((t) => t.length > 0 && !['de', 'del', 'by', 'feat', 'ft'].includes(t)) ?? '';
+    const script = buildFindTrackScript(query);
+    let bestSeen: FoundTrack | null = null;
+    let firstPartialAt: number | null = null;
+    let lastProbe: SearchProbe | null = null;
+
+    while (Date.now() < deadline) {
+        const probe = await runInPage<SearchProbe | null>(win, script, 3500).catch(() => null);
+        if (probe) {
+            lastProbe = probe;
+            let decodedUrl = probe.url;
+            try { decodedUrl = decodeURIComponent(probe.url); } catch { /* mantener URL original */ }
+            const lowerUrl = decodedUrl.toLowerCase();
+            const searchPathTokens = normCheck((lowerUrl.split('/search/')[1] ?? '').split('/')[0] ?? '').split(' ');
+            const onExpectedPage = lowerUrl.includes('/search/')
+                && (!expectedToken || searchPathTokens.includes(expectedToken));
+
+            if (onExpectedPage && probe.best && /^[A-Za-z0-9]+$/.test(probe.best.id)) {
+                if (probe.best.coverage >= STRONG_MATCH_COVERAGE) {
+                    return probe.best;
+                }
+                if (!bestSeen || probe.best.score > bestSeen.score) {
+                    bestSeen = probe.best;
+                }
+                if (firstPartialAt === null) firstPartialAt = Date.now();
+                if (Date.now() - firstPartialAt >= PARTIAL_GRACE_MS) {
+                    return bestSeen;
+                }
+            }
+        }
+        await sleep(200);
+    }
+
+    if (bestSeen) return bestSeen;
+    if (lastProbe) {
+        log(`Sin coincidencia clara para "${query}" (filas=${lastProbe.rowCount}, top=${JSON.stringify(lastProbe.candidates)}).`);
+    }
+    return null;
+}
+
+async function openSearchFallback(query: string, desktop: boolean): Promise<SpotifyPlayResult> {
+    const target = desktop
+        ? `spotify:search:${encodeURIComponent(query)}`
+        : searchUrl(query);
+    await shell.openExternal(target);
+    return {
+        status: 'opened_search',
+        message: desktop
+            ? `Te abrí la búsqueda de "${query}" en Spotify para que la reproduzcas al instante.`
+            : `Te abrí la búsqueda de "${query}" en Spotify Web.`,
+    };
+}
+
+/**
+ * Busca y abre/reproduce una canción en Spotify SIN Client ID ni API oficial.
+ * Si Spotify Desktop está instalado usa `spotify:track:<id>:play`; si no, abre
+ * la canción exacta en el navegador real. Si la búsqueda web tarda o pide login,
+ * cae en `spotify:search:<query>` para no dejar al usuario esperando.
+ */
+export async function playSpotifyWithoutApi(query: string): Promise<SpotifyPlayResult> {
+    const cleanQuery = query.replace(/\s+/g, ' ').trim();
+    if (!cleanQuery) return { status: 'error', message: 'Falta el nombre de la canción.' };
+
+    const desktop = await hasSpotifyDesktop();
+
+    if (busy) {
+        return openSearchFallback(cleanQuery, desktop).catch((err) => ({
+            status: 'error',
+            message: `No pude abrir Spotify: ${(err as Error).message}`,
+        }));
+    }
+
+    busy = true;
+    log(`Reproducción rápida sin API: "${cleanQuery}" (desktop=${desktop}).`);
+    try {
+        const win = await getWindow();
+        await load(win, searchUrl(cleanQuery));
+        const track = await waitForBestTrack(win, cleanQuery, PLAY_WAIT_MS);
+
+        if (!track) {
+            log(`No aparecieron resultados rápidos para "${cleanQuery}"; abro búsqueda directa.`);
+            return await openSearchFallback(cleanQuery, desktop);
+        }
+
+        const label = track.artist ? `"${track.title}" de ${track.artist}` : `"${track.title}"`;
+        if (desktop) {
+            await shell.openExternal(`spotify:track:${track.id}:play`);
+            log(`Abriendo en Spotify Desktop: spotify:track:${track.id}:play (${label})`);
+            return {
+                status: 'playing_desktop',
+                title: track.title,
+                artist: track.artist,
+                message: `Listo, puse ${label} en Spotify.`,
+            };
+        }
+
+        await shell.openExternal(`https://open.spotify.com/track/${track.id}`);
+        log(`Abriendo en navegador: open.spotify.com/track/${track.id} (${label})`);
+        return {
+            status: 'opened_web',
+            title: track.title,
+            artist: track.artist,
+            message: `Te abrí ${label} en Spotify Web.`,
+        };
+    } catch (err) {
+        log(`Error en reproducción rápida (${(err as Error).message}); probando búsqueda directa.`);
+        return openSearchFallback(cleanQuery, desktop).catch(() => ({
+            status: 'error',
+            message: `No pude reproducir "${cleanQuery}" en Spotify: ${(err as Error).message}`,
+        }));
+    } finally {
+        busy = false;
     }
 }

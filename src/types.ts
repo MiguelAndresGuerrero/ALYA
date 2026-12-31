@@ -32,23 +32,34 @@ export interface ProcessInfo {
 }
 
 export interface PendingConfirmation {
-  id: string; // único por acción: la tarjeta lo manda al confirmar/cancelar
+  id: string;
   tool: string;
   args: Record<string, unknown>;
   description: string;
 }
 
-/** Una imagen adjunta por el usuario en el chat (base64, sin el prefijo "data:"). */
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface PendingQuestion {
+  id: string;
+  question: string;
+  context?: string;
+  options: QuestionOption[];
+  multiSelect?: boolean;
+  allowCustom?: boolean;
+}
+
+/** Imagen adjunta en el chat (base64 sin el prefijo "data:"). */
 export interface ChatImage {
   mimeType: string;
   data: string;
-  original?: string; // el archivo tal cual, en base64: solo para editar_imagen, nunca se manda a Gemini
+  original?: string;
 }
 
-/**
- * Tarjeta con el resultado de una herramienta, ya ordenado para mostrarse
- * en el chat (ver cards.ts). Son solo datos; chat.html decide cómo dibujarla.
- */
+/** Tarjeta estructurada con el resultado de una herramienta (ver cards.ts). */
 export type ChatCard =
   | {
       type: 'system';
@@ -85,11 +96,12 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   imageUrl?: string;
-  imageUrls?: string[]; // varias imágenes de resultado (ej. una hoja de emotes separada)
-  cards?: ChatCard[]; // tarjetas con resultados de herramientas usadas en esta respuesta
-  mood?: Mood; // ánimo con el que ALYA dice esta respuesta (solo afecta la voz)
+  imageUrls?: string[];
+  cards?: ChatCard[];
+  mood?: Mood;
   pendingConfirmation?: PendingConfirmation;
-  confirmationExpired?: boolean; // la tarjeta respondida ya no era la acción pendiente: no se hizo nada
+  pendingQuestion?: PendingQuestion;
+  confirmationExpired?: boolean;
 }
 
 export interface SystemStatus {

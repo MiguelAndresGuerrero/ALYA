@@ -204,6 +204,27 @@ export function buildCard(tool: string, args: Record<string, unknown>, result: u
             };
         }
 
+        case 'reproducir_spotify':
+        case 'agregar_a_fila_spotify': {
+            const title = String(data.cancion ?? '').trim();
+            if (data.ok !== true || !title) return null;
+            const modo = String(data.modo ?? '');
+            const label =
+                modo === 'queue'
+                    ? 'Añadida a la fila'
+                    : modo === 'api' || modo === 'playing_desktop'
+                        ? 'Reproduciendo en Spotify'
+                        : 'Abierta en Spotify';
+            return {
+                type: 'song',
+                title,
+                artist: String(data.artista ?? ''),
+                album: null,
+                source: 'Spotify',
+                label,
+            };
+        }
+
         default:
             return null;
     }

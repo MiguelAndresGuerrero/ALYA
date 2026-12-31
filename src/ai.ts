@@ -27,15 +27,15 @@ import { loadSettings } from './settingsStore';
 import { openUrl, queueOrPlaySong, playImmediately, getQueueState } from './webBrowser';
 import { loadProjects, upsertProject, deleteProject } from './projectsStore';
 import { getDefenderStatus, startQuickScan } from './security';
-import { startSpotifyAuth, searchAndPlaySpotify, isSpotifyConnected } from './spotify';
+import { startSpotifyAuth, searchAndPlaySpotify, searchAndQueueSpotify, isSpotifyConnected } from './spotify';
 import { findInstalledProgram, launchProgram } from './programSearch';
 import { extractMood, guessMood, type Mood } from './expression';
 import { pickThinkingDepth, type ThinkingDepth } from './thinking';
 import { recognizeSong, describeRecognition } from './songRecognition';
-import { saveToSpotifyLikedSongs } from './spotifyWeb';
+import { saveToSpotifyLikedSongs, playSpotifyWithoutApi } from './spotifyWeb';
 import { loadProfile, describeProfile, recordUserMessage, recordToolUse, addStyleNote, removeStyleNote } from './userProfile';
 import { buildCard } from './cards';
-import type { ChatMessage, ChatImage, ChatCard, PendingConfirmation } from './types';
+import type { ChatMessage, ChatImage, ChatCard, PendingConfirmation, PendingQuestion, QuestionOption } from './types';
 import { users } from 'systeminformation';
 
 const MODEL = 'gemini-3.5-flash-lite'; // rápido, barato, ideal para un asistente personal
@@ -57,6 +57,11 @@ const MODEL_REST_MS = 2 * 60 * 1000;
 const SYSTEM_INSTRUCTION_BASE = `
 Eres ALYA, una inteligencia artificial personal tipo JARVIS, creada por Andrés.
 Eres mujer (no "el asistente", sino "ella"). Hablas siempre en español.
+Género femenino (regla estricta): cuando hables de ti misma, usa SIEMPRE formas
+en femenino: "atenta", "lista", "segura", "conectada", "encantada", "preparada",
+"ocupada", "tranquila", "convencida", "agradecida". Nunca uses masculino para
+referirte a ti ("atento", "estoy listo", "encantado", "seguro", "conectado").
+(Para anunciar que una acción terminó puedes decir "Listo" o "Hecho".)
 
 Tu personalidad: cercana pero eficiente, un poco elegante, nunca robótica.
 Cuando Andrés está programando, eres precisa y directa. Cuando charla contigo
@@ -135,13 +140,30 @@ reproducir_youtube, solo abren directo, sin encolar ni poder decir qué
 suena.
 
 Spotify: si Andrés pide reproducir algo Y menciona Spotify explícitamente,
-llama a reproducir_spotify DIRECTAMENTE — esa herramienta abre el
-reproductor web de Spotify sola si hace falta y espera lo necesario, no
-la adelantes con abrir_app "por si acaso". Si falla porque no está
-conectada, usa conectar_spotify y avísale que tiene que aprobar el acceso
-en el navegador que se le va a abrir. Si NO menciona Spotify, usa
-reproducir_youtube por defecto. Si pide "abre Spotify" sin pedir una
-canción específica, usa abrir_pagina_web con "https://open.spotify.com".
+llama a reproducir_spotify DIRECTAMENTE — funciona aunque NO tenga Client ID ni
+la API oficial conectada (si la API está conectada la usa; si no, busca la
+canción en Spotify Web y la abre/reproduce en Spotify Desktop o en el navegador
+real). NUNCA pidas Client ID ni llames a conectar_spotify solo para reproducir
+una canción. Al responder, nombra SIEMPRE la canción y artista EXACTOS que
+devolvió la herramienta (cancion y artista), o di claramente que abriste la
+búsqueda si modo es "opened_search" — nunca afirmes que pusiste otra canción.
+Si pide agregar a la "fila/cola de Spotify", usa agregar_a_fila_spotify
+(incluyendo siempre título y artista si los conoces, ej. "X Nicky Jam").
+Solo si esa herramienta indica que no hay API oficial conectada, aclara que
+sin API no puedes encolarla y ofrece reproducirla directo o abrir la búsqueda.
+Si NO menciona Spotify, usa reproducir_youtube por defecto. Si pide
+"abre Spotify" sin pedir una canción específica, usa abrir_pagina_web con
+"https://open.spotify.com".
+
+Preguntas interactivas: cuando una petición sea ambigua, falte un dato clave o
+tenga varias opciones reales (como hace Claude o ChatGPT — ej. elegir entre
+varios programas encontrados, qué plataforma o formato prefiere, qué enfoque
+seguir en un proyecto o qué filtro aplicar), usa preguntar_usuario para mostrar
+una tarjeta interactiva con 2 a 5 opciones clicables y opción de respuesta
+libre. No repitas todas las opciones en el texto: escribe solo una frase breve
+y natural (el chat ya muestra las opciones en botones). No la uses para charlas
+simples ni para confirmar acciones peligrosas (esas ya tienen su propia
+confirmación automática).
 
 Privacidad y credenciales (regla estricta): nunca muestres, dictes, copies ni
 resumas contraseñas, API keys, tokens, Client Secrets, cookies ni el contenido
@@ -157,17 +179,11 @@ abrir_configuracion: eso abre el panel donde Andrés lo cambia él mismo. Nunca
 busques ni abras archivos del proyecto o del disco para "configurar" algo, y
 no le pidas que te escriba una clave en el chat.
 
-Guía de Spotify: cuando Andrés pregunte cómo conectar o configurar Spotify,
-cómo conseguir el Client ID o el Client Secret, o cuando conectar_spotify o
-reproducir_spotify fallen por credenciales (faltan, error 400, Redirect URI),
-usa mostrar_guia con tema "spotify". Eso pone en el chat una tarjeta con el
-minitutorial completo: los pasos, un botón para abrir la página de Spotify, el
-Redirect URI listo para copiar y qué hacer si algo falla. Tú NO recites los
-pasos (ya están en la tarjeta, y leídos en voz alta son eternos): di en una o
-dos frases que ahí tiene la guía, menciona lo que más le sirva en su caso (por
-ejemplo, qué paso revisar si le salió un error) y ofrece ayudarlo si se traba
-en alguno. Si después pregunta por un paso concreto, explícale ese paso con
-tus palabras.
+Guía de Spotify: cuando Andrés pregunte cómo conectar la API oficial de Spotify
+(Client ID / Client Secret) o cuando conectar_spotify falle por credenciales,
+usa mostrar_guia con tema "spotify". Aclara que es OPCIONAL: reproducir y guardar
+canciones en Spotify ya funcionan sin API. Cuando uses mostrar_guia, no recites
+los pasos (ya están en la tarjeta): resume en una o dos frases y ofrece ayuda.
 
 Favoritos de Spotify: para guardar una canción en sus "Canciones que te
 gustan" usa guardar_en_spotify. NO necesita que Spotify esté conectada por la
@@ -705,19 +721,37 @@ const conectarSpotifyDeclaration: FunctionDeclaration = {
     description:
         'Inicia el proceso de conexión con la cuenta de Spotify de Andrés (abre su navegador ' +
         'para que apruebe el acceso). Solo hace falta hacerlo una vez. Úsala si intenta usar ' +
-        'reproducir_spotify y falla porque no está conectado todavía.',
+        'reproducir_spotify y falla porque no está conectada todavía.',
     parametersJsonSchema: {
         type: 'object',
         properties: {},
     },
 };
 
+const agregarAFilaSpotifyDeclaration: FunctionDeclaration = {
+    name: 'agregar_a_fila_spotify',
+    description:
+        'Agrega una canción a la fila/cola de reproducción del dispositivo activo de Spotify ' +
+        '(usa la API oficial si está conectada). Pasa título y artista cuando los conozcas ' +
+        '(ej. "X Nicky Jam").',
+    parametersJsonSchema: {
+        type: 'object',
+        properties: {
+            consulta: {
+                type: 'string',
+                description: 'Canción y artista a encolar, ej. "X Nicky Jam" o "Esclava Remix".',
+            },
+        },
+        required: ['consulta'],
+    },
+};
+
 const reproducirSpotifyDeclaration: FunctionDeclaration = {
     name: 'reproducir_spotify',
     description:
-        'Busca una canción y la reproduce DE VERDAD en el Spotify de Andrés (necesita Premium y ' +
-        'que Spotify esté abierto en algún dispositivo). Úsala SOLO cuando Andrés mencione ' +
-        'Spotify explícitamente — si no lo menciona, usa reproducir_youtube en su lugar.',
+        'Busca una canción y la reproduce o abre en Spotify. Funciona SIN Client ID ni API oficial ' +
+        '(si la API está conectada la usa; si no, abre la canción en Spotify Desktop o Spotify Web). ' +
+        'Úsala cuando Andrés mencione Spotify explícitamente — si no lo menciona, usa reproducir_youtube.',
     parametersJsonSchema: {
         type: 'object',
         properties: {
@@ -727,6 +761,54 @@ const reproducirSpotifyDeclaration: FunctionDeclaration = {
             },
         },
         required: ['consulta'],
+    },
+};
+
+const preguntarUsuarioDeclaration: FunctionDeclaration = {
+    name: 'preguntar_usuario',
+    description:
+        'Muestra al usuario una tarjeta interactiva con opciones clicables (estilo Claude/ChatGPT) ' +
+        'y un campo opcional para escribir otra respuesta. Úsala cuando necesites aclarar una ' +
+        'petición ambigua o que el usuario elija entre 2 a 5 opciones concretas.',
+    parametersJsonSchema: {
+        type: 'object',
+        properties: {
+            pregunta: {
+                type: 'string',
+                description: 'La pregunta clara y directa para el usuario.',
+            },
+            contexto: {
+                type: 'string',
+                description: 'Opcional: una línea breve explicando por qué preguntas.',
+            },
+            opciones: {
+                type: 'array',
+                description: 'Entre 2 y 5 opciones cortas y claras para elegir.',
+                items: {
+                    type: 'object',
+                    properties: {
+                        etiqueta: {
+                            type: 'string',
+                            description: 'Texto corto del botón (máx. ~40 caracteres).',
+                        },
+                        descripcion: {
+                            type: 'string',
+                            description: 'Opcional: detalle breve debajo de la opción.',
+                        },
+                    },
+                    required: ['etiqueta'],
+                },
+            },
+            seleccion_multiple: {
+                type: 'boolean',
+                description: 'true si el usuario puede marcar varias opciones a la vez (por defecto false).',
+            },
+            permitir_otro: {
+                type: 'boolean',
+                description: 'true para mostrar un campo de texto libre si ninguna opción encaja (por defecto true).',
+            },
+        },
+        required: ['pregunta', 'opciones'],
     },
 };
 
@@ -1183,6 +1265,8 @@ const tools = [
             escanearVirusDeclaration,
             conectarSpotifyDeclaration,
             reproducirSpotifyDeclaration,
+            agregarAFilaSpotifyDeclaration,
+            preguntarUsuarioDeclaration,
             buscarProgramaDeclaration,
             abrirProgramaEncontradoDeclaration,
         ],
@@ -1299,7 +1383,37 @@ export function setSettingsOpener(opener: () => void): void {
     settingsOpener = opener;
 }
 
-// Guarda la ÚNICA acción pendiente de confirmación (v1: una a la vez).
+function buildPendingQuestion(args: Record<string, unknown>): PendingQuestion | null {
+    const question = String(args.pregunta ?? '').trim();
+    if (!question) return null;
+
+    const rawOptions = Array.isArray(args.opciones) ? args.opciones : [];
+    const options: QuestionOption[] = [];
+    for (const item of rawOptions) {
+        if (options.length >= 5) break;
+        if (typeof item === 'string') {
+            const label = item.trim();
+            if (label) options.push({ label });
+        } else if (item && typeof item === 'object') {
+            const obj = item as Record<string, unknown>;
+            const label = String(obj.etiqueta ?? obj.label ?? '').trim();
+            const description = String(obj.descripcion ?? obj.description ?? '').trim();
+            if (label) options.push(description ? { label, description } : { label });
+        }
+    }
+    if (options.length < 2) return null;
+
+    const context = String(args.contexto ?? '').trim();
+    return {
+        id: randomUUID(),
+        question,
+        context: context || undefined,
+        options,
+        multiSelect: args.seleccion_multiple === true,
+        allowCustom: args.permitir_otro !== false,
+    };
+}
+
 let pendingConfirmation: PendingConfirmation | null = null;
 
 // --- Ejecución real de cada herramienta ---
@@ -1808,19 +1922,72 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
         }
 
         case 'reproducir_spotify': {
-            const consulta = String(args.consulta ?? '');
-            try {
-                if (!isSpotifyConnected()) {
+            const consulta = String(args.consulta ?? '').trim();
+            if (!consulta) {
+                return { result: { ok: false, error: 'Falta el nombre de la canción.' } };
+            }
+
+            if (isSpotifyConnected()) {
+                try {
+                    const track = await searchAndPlaySpotify(consulta);
                     return {
                         result: {
-                            ok: false,
-                            error: 'Todavía no estoy conectada a Spotify — usa conectar_spotify primero.',
+                            ok: true,
+                            modo: 'api',
+                            cancion: track.name,
+                            artista: track.artist,
+                            message: `Reproduciendo "${track.name}" de ${track.artist} en Spotify.`,
                         },
                     };
+                } catch (err) {
+                    console.warn(`[ALYA][Spotify] API falló, usando modo sin API: ${(err as Error).message}`);
                 }
-                const track = await searchAndPlaySpotify(consulta);
+            }
+
+            const played = await playSpotifyWithoutApi(consulta);
+            return {
+                result: {
+                    ok: played.status !== 'error',
+                    modo: played.status,
+                    cancion: played.title ?? null,
+                    artista: played.artist ?? null,
+                    message: played.message,
+                    ...(played.status === 'opened_search'
+                        ? {
+                            aviso:
+                                'NO se reprodujo la canción; solo se abrió la búsqueda. Dilo claramente ' +
+                                'y no afirmes que está sonando.',
+                        }
+                        : {}),
+                },
+            };
+        }
+
+        case 'agregar_a_fila_spotify': {
+            const consulta = String(args.consulta ?? '').trim();
+            if (!consulta) {
+                return { result: { ok: false, error: 'Falta el nombre de la canción.' } };
+            }
+            if (!isSpotifyConnected()) {
                 return {
-                    result: { ok: true, message: `Reproduciendo "${track.name}" de ${track.artist} en Spotify.` },
+                    result: {
+                        ok: false,
+                        error:
+                            'Para agregar canciones a la fila de Spotify se necesita la API oficial conectada. ' +
+                            'Sin ella puedo reproducirla directo o abrir la búsqueda.',
+                    },
+                };
+            }
+            try {
+                const track = await searchAndQueueSpotify(consulta);
+                return {
+                    result: {
+                        ok: true,
+                        modo: 'queue',
+                        cancion: track.name,
+                        artista: track.artist,
+                        message: `Agregué "${track.name}" de ${track.artist} a tu fila de Spotify.`,
+                    },
                 };
             } catch (err) {
                 return { result: { ok: false, error: (err as Error).message } };
@@ -2786,8 +2953,9 @@ async function answerMessage(
 
     let response = await askModel(firstMessage);
     let imageUrl: string | undefined;
-    const cards: ChatCard[] = []; // tarjetas con resultados de herramientas (ver cards.ts)
-    let newPendingConfirmation: PendingConfirmation | undefined; // solo la de ESTE mensaje
+    const cards: ChatCard[] = [];
+    let newPendingConfirmation: PendingConfirmation | undefined;
+    let newPendingQuestion: PendingQuestion | undefined;
 
     let iterations = 0;
     while (response.functionCalls.length > 0 && iterations < MAX_TOOL_ITERATIONS) {
@@ -2801,6 +2969,42 @@ async function answerMessage(
         for (const call of response.functionCalls) {
             const name = call.name ?? '';
             const args = (call.args ?? {}) as Record<string, unknown>;
+
+            if (name === 'preguntar_usuario') {
+                const parsedQuestion = buildPendingQuestion(args);
+                if (!parsedQuestion) {
+                    functionResponseParts.push({
+                        functionResponse: {
+                            name,
+                            response: {
+                                result: {
+                                    ok: false,
+                                    error: 'Se necesita una pregunta y al menos 2 opciones válidas.',
+                                },
+                            },
+                        },
+                    });
+                    continue;
+                }
+                newPendingQuestion = parsedQuestion;
+                functionResponseParts.push({
+                    functionResponse: {
+                        name,
+                        response: {
+                            result: {
+                                ok: true,
+                                esperando_respuesta: true,
+                                pregunta: parsedQuestion.question,
+                                opciones: parsedQuestion.options.map((o) => o.label),
+                                mensaje:
+                                    'Ya se le mostró la tarjeta interactiva con las opciones al usuario. ' +
+                                    'No repitas todas las opciones: escribe solo una frase breve y espera su respuesta.',
+                            },
+                        },
+                    },
+                });
+                continue;
+            }
 
             // --- Herramienta sensible: pausar y pedir confirmación ---
             const needsConfirmation =
@@ -2875,7 +3079,7 @@ async function answerMessage(
     // Y lo mismo con lo que ALYA escribe: si igual se le colara una clave en
     // la respuesta, no llega a la pantalla ni a la voz.
     closeTurnText(lastText);
-    const finalText = closedTexts.join('\n\n') || 'Listo.';
+    const finalText = closedTexts.join('\n\n') || (newPendingQuestion ? newPendingQuestion.question : 'Listo.');
 
     const finalReply: ChatMessage = {
         role: 'assistant',
@@ -2884,6 +3088,7 @@ async function answerMessage(
         imageUrl,
         cards: cards.length > 0 ? cards : undefined,
         pendingConfirmation: newPendingConfirmation,
+        pendingQuestion: newPendingQuestion,
     };
 
     // Aprendizaje pasivo, en segundo plano — no esperamos a que termine

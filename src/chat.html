@@ -1762,6 +1762,188 @@
             cursor: default;
         }
 
+        /* ---------- Tarjeta de preguntas interactivas (estilo Claude/ChatGPT) ---------- */
+        .question-card {
+            align-self: flex-start;
+            margin-left: 38px;
+            width: min(460px, 90%);
+            padding: 14px 15px;
+            border-radius: 14px;
+            background: linear-gradient(rgba(99, 230, 255, 0.055), rgba(99, 230, 255, 0.02)), rgba(12, 19, 31, 0.90);
+            border: 1px solid color-mix(in srgb, var(--cyan) 28%, rgba(150, 185, 235, 0.16));
+            box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+        }
+
+        .question-card.answered {
+            opacity: 0.88;
+            border-color: rgba(150, 185, 235, 0.16);
+        }
+
+        .question-head {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-family: var(--mono);
+            font-size: 10px;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+            color: var(--cyan);
+            margin-bottom: 6px;
+        }
+
+        .question-head svg {
+            width: 13px;
+            height: 13px;
+        }
+
+        .question-text {
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.45;
+            color: var(--text);
+            margin-bottom: 4px;
+        }
+
+        .question-context {
+            font-size: 12px;
+            line-height: 1.45;
+            color: var(--muted, rgba(210, 224, 244, 0.68));
+            margin-bottom: 10px;
+        }
+
+        .question-options {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            margin-top: 8px;
+        }
+
+        .question-opt {
+            width: 100%;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 9px 11px;
+            border-radius: 10px;
+            border: 1px solid rgba(150, 185, 235, 0.18);
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--text);
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s, background 0.15s, transform 0.1s;
+        }
+
+        .question-opt:hover:not(:disabled) {
+            border-color: color-mix(in srgb, var(--cyan) 55%, transparent);
+            background: rgba(99, 230, 255, 0.08);
+        }
+
+        .question-opt.selected {
+            border-color: var(--cyan);
+            background: rgba(99, 230, 255, 0.13);
+        }
+
+        .question-opt:disabled {
+            cursor: default;
+        }
+
+        .question-opt-mark {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            margin-top: 1px;
+            border-radius: 50%;
+            border: 1px solid rgba(150, 185, 235, 0.35);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--muted, rgba(210, 224, 244, 0.72));
+        }
+
+        .question-card.multi .question-opt-mark {
+            border-radius: 5px;
+        }
+
+        .question-opt.selected .question-opt-mark {
+            background: var(--cyan);
+            border-color: var(--cyan);
+            color: #08121c;
+            font-weight: 700;
+        }
+
+        .question-opt-body {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+
+        .question-opt-label {
+            font-size: 12.8px;
+            font-weight: 600;
+            line-height: 1.35;
+        }
+
+        .question-opt-desc {
+            font-size: 11.5px;
+            line-height: 1.35;
+            color: var(--muted, rgba(210, 224, 244, 0.65));
+        }
+
+        .question-custom {
+            display: flex;
+            gap: 7px;
+            margin-top: 9px;
+        }
+
+        .question-custom input {
+            flex: 1;
+            min-width: 0;
+            padding: 8px 10px;
+            border-radius: 9px;
+            border: 1px solid rgba(150, 185, 235, 0.2);
+            background: rgba(6, 11, 18, 0.65);
+            color: var(--text);
+            font-size: 12.5px;
+            outline: none;
+        }
+
+        .question-custom input:focus {
+            border-color: color-mix(in srgb, var(--cyan) 55%, transparent);
+        }
+
+        .question-submit {
+            padding: 8px 13px;
+            border-radius: 9px;
+            border: 1px solid var(--cyan);
+            background: var(--cyan);
+            color: #08121c;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .question-submit:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
+
+        .question-card.multi .question-footer {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 9px;
+        }
+
+        .question-answered-note {
+            margin-top: 9px;
+            font-size: 12px;
+            color: var(--cyan);
+            overflow-wrap: anywhere;
+        }
+
         /* ---------- Compositor ---------- */
         .composer-wrap {
             flex-shrink: 0;
@@ -2525,6 +2707,7 @@
             alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17v.2"/>',
             external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
             list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+            help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.6-2.4 2-2.4 3.5M12 17h.01"/>',
             refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>',
             back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
         };
@@ -2995,6 +3178,7 @@
         function addReply(reply) {
             addMessage('assistant', reply.text, { imageUrl: reply.imageUrl, cards: reply.cards });
             if (reply.pendingConfirmation) addConfirmCard(reply.pendingConfirmation);
+            if (reply.pendingQuestion) addQuestionCard(reply.pendingQuestion);
             if (looksLikeFailure(reply.text)) flashError();
         }
 
@@ -3162,6 +3346,122 @@
             buttonsRow.appendChild(yesBtn);
             buttonsRow.appendChild(noBtn);
             card.appendChild(buttonsRow);
+
+            threadEl.appendChild(card);
+            scrollToEnd();
+        }
+
+        function addQuestionCard(pending) {
+            const isMulti = pending.multiSelect === true;
+            const allowCustom = pending.allowCustom !== false;
+            const selected = new Set();
+            let submitted = false;
+
+            const card = el('div', `question-card${isMulti ? ' multi' : ''}`);
+            const head = el('div', 'question-head');
+            head.innerHTML = iconSvg('help');
+            head.appendChild(el('span', '', isMulti ? 'Elige una o varias' : 'ALYA te pregunta'));
+            card.appendChild(head);
+            card.appendChild(el('div', 'question-text', pending.question));
+            if (pending.context) card.appendChild(el('div', 'question-context', pending.context));
+
+            const optionsWrap = el('div', 'question-options');
+            const optButtons = [];
+            let customInput = null;
+            let submitBtn = null;
+
+            const finishWith = (answerText) => {
+                const clean = String(answerText || '').trim();
+                if (!clean || submitted || sendBtn.disabled) return;
+                submitted = true;
+                card.classList.add('answered');
+                optButtons.forEach((btn) => (btn.disabled = true));
+                if (customInput) customInput.disabled = true;
+                if (submitBtn) submitBtn.disabled = true;
+                card.appendChild(el('div', 'question-answered-note', `Tu respuesta: ${clean}`));
+                sendDirect(clean, []);
+            };
+
+            const updateMultiState = () => {
+                if (!submitBtn) return;
+                const hasCustom = customInput && customInput.value.trim().length > 0;
+                submitBtn.disabled = selected.size === 0 && !hasCustom;
+            };
+
+            (pending.options || []).forEach((opt, index) => {
+                const btn = el('button', 'question-opt');
+                btn.type = 'button';
+                const mark = el('span', 'question-opt-mark', isMulti ? '' : String(index + 1));
+                const body = el('span', 'question-opt-body');
+                body.appendChild(el('span', 'question-opt-label', opt.label));
+                if (opt.description) body.appendChild(el('span', 'question-opt-desc', opt.description));
+                btn.appendChild(mark);
+                btn.appendChild(body);
+
+                btn.addEventListener('click', () => {
+                    if (submitted) return;
+                    if (isMulti) {
+                        if (selected.has(opt.label)) {
+                            selected.delete(opt.label);
+                            btn.classList.remove('selected');
+                            mark.textContent = '';
+                        } else {
+                            selected.add(opt.label);
+                            btn.classList.add('selected');
+                            mark.textContent = '✓';
+                        }
+                        updateMultiState();
+                    } else {
+                        btn.classList.add('selected');
+                        mark.textContent = '✓';
+                        finishWith(opt.label);
+                    }
+                });
+
+                optButtons.push(btn);
+                optionsWrap.appendChild(btn);
+            });
+            card.appendChild(optionsWrap);
+
+            if (allowCustom || isMulti) {
+                const customRow = el('div', 'question-custom');
+                if (allowCustom) {
+                    customInput = el('input', '');
+                    customInput.type = 'text';
+                    customInput.placeholder = isMulti
+                        ? 'Otra opción (opcional)…'
+                        : 'O escribe tu propia respuesta…';
+                    customInput.addEventListener('input', updateMultiState);
+                    customInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            if (isMulti) {
+                                const parts = [...selected];
+                                if (customInput.value.trim()) parts.push(customInput.value.trim());
+                                finishWith(parts.join(', '));
+                            } else {
+                                finishWith(customInput.value);
+                            }
+                        }
+                    });
+                    customRow.appendChild(customInput);
+                }
+
+                submitBtn = el('button', 'question-submit', 'Enviar');
+                submitBtn.type = 'button';
+                submitBtn.disabled = true;
+                submitBtn.addEventListener('click', () => {
+                    if (isMulti) {
+                        const parts = [...selected];
+                        if (customInput && customInput.value.trim()) parts.push(customInput.value.trim());
+                        finishWith(parts.join(', '));
+                    } else if (customInput) {
+                        finishWith(customInput.value);
+                    }
+                });
+                customRow.appendChild(submitBtn);
+                card.appendChild(customRow);
+            }
 
             threadEl.appendChild(card);
             scrollToEnd();
@@ -3352,22 +3652,17 @@
         // ============================================================
         // Enviar un mensaje
         // ============================================================
-        async function send() {
-            const text = inputEl.value.trim();
-            if (!text && pendingImages.length === 0) return;
+        async function sendDirect(text, images) {
+            const safeImages = Array.isArray(images) ? images : [];
+            if (!text && safeImages.length === 0) return;
 
-            const images = takePendingImages();
-            addMessage('user', text, { userImages: images.map((image) => image.previewUrl) });
-            inputEl.value = '';
-            inputEl.style.height = 'auto';
+            addMessage('user', text, { userImages: safeImages.map((image) => image.previewUrl) });
             sendBtn.disabled = true;
 
-            // (Si ALYA todavía estaba diciendo la respuesta anterior, main.ts la
-            // calla al recibir este mensaje.)
             const live = startLiveReply();
 
             try {
-                const reply = await window.alya.sendChatMessage(text, toPayload(images), live.id);
+                const reply = await window.alya.sendChatMessage(text, toPayload(safeImages), live.id);
                 const keepScroll = live.finish();
                 addReply(reply);
                 keepScroll();
@@ -3380,6 +3675,16 @@
             sendBtn.disabled = false;
             inputEl.focus();
             refreshConversations();
+        }
+
+        async function send() {
+            const text = inputEl.value.trim();
+            if (!text && pendingImages.length === 0) return;
+
+            const images = takePendingImages();
+            inputEl.value = '';
+            inputEl.style.height = 'auto';
+            await sendDirect(text, images);
         }
 
         sendBtn.addEventListener('click', send);

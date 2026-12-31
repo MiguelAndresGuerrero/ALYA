@@ -629,11 +629,11 @@
 
         <hr class="section-divider" />
 
-        <div class="section-title">Spotify</div>
+        <div class="section-title">Spotify (opcional)</div>
         <div class="section-hint">
-            Para que ALYA reproduzca canciones directo en tu Spotify necesita dos datos de una
-            app que creas gratis en Spotify for Developers: el Client ID y el Client Secret.
-            Si no los tienes todavía, la guía te lleva paso a paso.
+            ALYA ya puede reproducir/abrir canciones en Spotify y guardarlas en favoritos
+            sin configurar nada. Solo necesitas Client ID y Client Secret si quieres control
+            por la API oficial (por ejemplo, controlar otro dispositivo activo).
         </div>
 
         <button id="guide-toggle" class="guide-toggle" type="button">Ver la guía paso a paso</button>
@@ -870,14 +870,14 @@
         async function loadSpotifyStatus() {
             const { hasCredentials, connected } = await window.alya.getSpotifyStatus();
             if (connected) {
-                spotifyStatus.textContent = '✓ Conectada a Spotify';
+                spotifyStatus.textContent = '✓ API oficial de Spotify conectada';
                 spotifyStatus.className = 'spotify-status ok';
             } else if (hasCredentials) {
-                spotifyStatus.textContent = 'Credenciales guardadas, pero todavía no conectada — dale a "Guardar y conectar Spotify" para aprobar el acceso.';
+                spotifyStatus.textContent = 'Credenciales guardadas, pero falta aprobar el acceso — dale a "Guardar y conectar Spotify". (Sin esto, ALYA igual puede abrir canciones en Spotify.)';
                 spotifyStatus.className = 'spotify-status error';
             } else {
-                spotifyStatus.textContent = 'Todavía no está conectada a Spotify.';
-                spotifyStatus.className = 'spotify-status error';
+                spotifyStatus.textContent = 'Sin API oficial (modo directo sin Client ID activo).';
+                spotifyStatus.className = 'spotify-status';
             }
         }
 
